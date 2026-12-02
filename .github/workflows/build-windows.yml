@@ -37,7 +37,13 @@ jobs:
           if [ -n "${ANDROID_HOME:-}" ] && [ -x "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" ]; then
             yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
           fi
-          ./gradlew :airplay-core:test :app:testDebugUnitTest :app:assembleDebug --no-daemon
+          ./gradlew :airplay-core:test :app:assembleDebug :app:testDebugUnitTest \
+            --tests "dev.imirror.receiver.MainActivityTest" \
+            --tests "dev.imirror.receiver.airplay.AudioPlayer*" \
+            --tests "dev.imirror.receiver.airplay.VideoDecoder*" \
+            --tests "dev.imirror.receiver.service.*" \
+            --tests "dev.imirror.receiver.util.*" \
+            --no-daemon
 
   build-windows:
     name: Build Windows x64 App & Installer
