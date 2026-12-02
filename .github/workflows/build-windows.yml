@@ -71,8 +71,6 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           validate-wrappers: false
-        with:
-          validate-wrappers: false
 
       - name: Run unit tests & stage Windows bundle
         shell: pwsh
