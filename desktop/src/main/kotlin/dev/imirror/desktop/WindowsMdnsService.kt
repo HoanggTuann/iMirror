@@ -7,13 +7,16 @@ import dev.imirror.receiver.service.ProtocolState
 import dev.imirror.receiver.util.Logger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.URI
-import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ConcurrentHashMap
 import javax.jmdns.JmDNS
 import javax.jmdns.ServiceEvent
 import javax.jmdns.ServiceInfo
@@ -27,9 +30,18 @@ class WindowsMdnsService(
     private val identityProvider: () -> DeviceIdentity,
     private val onStateChange: (ProtocolState) -> Unit = {},
     private val onActualNameRegistered: (String) -> Unit = {},
+    private val onNetworkInterfacesChanged: (List<String>, List<String>) -> Unit = { _, _ -> },
 ) {
-    private val instances = CopyOnWriteArrayList<JmDNS>()
+    private val boundInstances = ConcurrentHashMap<String, JmDNS>()
+    private var defaultFallbackInstance: JmDNS? = null
     private var unicastResponder: UnicastMdnsResponder? = null
+    private var monitorScope: CoroutineScope? = null
+    private var monitorJob: Job? = null
+    private var cachedEffectiveName: String = ""
+    private var cachedMac: String = ""
+    private var cachedAirPlayTxt: Map<String, String> = emptyMap()
+    private var cachedRaopTxt: Map<String, String> = emptyMap()
+    private var lastKnownIps: Set<String> = emptySet()
     @Volatile private var started = false
     @Volatile var registeredName: String = ""
         private set
@@ -41,65 +53,62 @@ class WindowsMdnsService(
 
         val identity = identityProvider()
         val effectiveName = WindowsIdentity.resolveDisplayName(displayNameOverride ?: identity.deviceName)
-        val addresses = WindowsIdentity.activeLanAddresses()
         val mac = identity.macAddress
         val uuid = identity.persistentUuid
 
-        val airPlayTxt = MdnsConfig.airPlayTxtRecords(mac, uuid)
-        val raopTxt = MdnsConfig.raopTxtRecords()
+        cachedEffectiveName = effectiveName
+        cachedMac = mac
+        cachedAirPlayTxt = MdnsConfig.airPlayTxtRecords(mac, uuid)
+        cachedRaopTxt = MdnsConfig.raopTxtRecords()
 
-        Logger.i("Starting Windows mDNS advertising as '$effectiveName' on ${addresses.size} LAN interface(s): ${addresses.map { it.hostAddress }}")
+        val lanInterfaces = WindowsIdentity.discoverLanInterfaces().let { list ->
+            val phys = list.filter { it.score >= 100 }
+            phys.ifEmpty { list }
+        }
+        val addresses = lanInterfaces.map { it.ipv4 }
+        lastKnownIps = addresses.map { it.hostAddress }.toSet()
+
+        Logger.i("Starting Windows mDNS advertising as '$effectiveName' on ${addresses.size} LAN/USB interface(s): ${addresses.map { it.hostAddress }}")
 
         var registeredAny = false
         var actualName = effectiveName
 
-        val bindTargets: List<Inet4Address?> = if (addresses.isNotEmpty()) addresses else listOf(null)
-        for (addr in bindTargets) {
+        if (addresses.isNotEmpty()) {
+            for (addr in addresses) {
+                val registered = registerOnAddress(addr, effectiveName, mac, cachedAirPlayTxt, cachedRaopTxt)
+                if (registered != null) {
+                    actualName = registered
+                    registeredAny = true
+                }
+            }
+        } else {
             runCatching {
-                val hostLabel = "iMirror-${mac.replace(":", "")}-${addr?.hostAddress?.replace('.', '-') ?: "default"}"
-                val jmdns = if (addr != null) JmDNS.create(addr, hostLabel) else JmDNS.create()
-                instances.add(jmdns)
-
-                val raopInfo = ServiceInfo.create(
-                    "${MdnsConfig.SERVICE_TYPE_RAOP}.local.",
-                    MdnsConfig.raopServiceName(mac, effectiveName),
-                    MdnsConfig.AIRPLAY_PORT,
-                    0,
-                    0,
-                    raopTxt
-                )
-                jmdns.registerService(raopInfo)
-
-                val airPlayInfo = ServiceInfo.create(
-                    "${MdnsConfig.SERVICE_TYPE_AIRPLAY}.local.",
-                    effectiveName,
-                    MdnsConfig.AIRPLAY_PORT,
-                    0,
-                    0,
-                    airPlayTxt
-                )
-                jmdns.registerService(airPlayInfo)
-
-                actualName = airPlayInfo.name.ifBlank { effectiveName }
+                val jmdns = JmDNS.create()
+                defaultFallbackInstance = jmdns
+                actualName = registerServices(jmdns, null, effectiveName, mac, cachedAirPlayTxt, cachedRaopTxt)
                 registeredAny = true
-                Logger.i("JmDNS registered _airplay._tcp & _raop._tcp as '$actualName' on ${addr?.hostAddress ?: "default"}")
             }.onFailure { e ->
-                Logger.w("JmDNS registration error on ${addr?.hostAddress}: ${e.message}")
+                Logger.w("Default JmDNS registration error: ${e.message}")
             }
         }
 
         registeredName = actualName
         onActualNameRegistered(actualName)
+        onNetworkInterfacesChanged(
+            lanInterfaces.map { it.ipv4.hostAddress },
+            lanInterfaces.filter { it.isUsbNetwork }.map { it.ipv4.hostAddress }
+        )
 
-        // Start UnicastMdnsResponder alongside JmDNS to handle routers that drop multicast replies.
+        // Start UnicastMdnsResponder alongside JmDNS to handle routers and USB Ethernet adapters.
         runCatching {
             val responder = UnicastMdnsResponder(
                 displayName = actualName,
                 macAddress = mac,
                 airPlayPort = MdnsConfig.AIRPLAY_PORT,
-                airPlayTxt = airPlayTxt,
-                raopTxt = raopTxt,
-                localAddressProvider = { WindowsIdentity.primaryLanIpv4() }
+                airPlayTxt = cachedAirPlayTxt,
+                raopTxt = cachedRaopTxt,
+                localAddressProvider = { WindowsIdentity.primaryLanIpv4() },
+                localAddressForPeerProvider = { peer -> WindowsIdentity.matchingAddressForPeer(peer) }
             )
             responder.start()
             unicastResponder = responder
@@ -109,14 +118,131 @@ class WindowsMdnsService(
 
         if (registeredAny || unicastResponder != null) {
             onStateChange(ProtocolState.ADVERTISING)
+            startInterfaceHotplugMonitor()
         } else {
             started = false
             onStateChange(ProtocolState.ERROR)
         }
     }
 
+    private fun registerOnAddress(
+        addr: Inet4Address,
+        effectiveName: String,
+        mac: String,
+        airPlayTxt: Map<String, String>,
+        raopTxt: Map<String, String>,
+    ): String? {
+        val ip = addr.hostAddress
+        if (boundInstances.containsKey(ip)) return registeredName.ifBlank { effectiveName }
+        return runCatching {
+            val hostLabel = "iMirror-${mac.replace(":", "")}-${ip.replace('.', '-')}"
+            val jmdns = JmDNS.create(addr, hostLabel)
+            boundInstances[ip] = jmdns
+            registerServices(jmdns, addr, effectiveName, mac, airPlayTxt, raopTxt)
+        }.onFailure { e ->
+            Logger.w("JmDNS registration error on $ip: ${e.message}")
+        }.getOrNull()
+    }
+
+    private fun registerServices(
+        jmdns: JmDNS,
+        addr: Inet4Address?,
+        effectiveName: String,
+        mac: String,
+        airPlayTxt: Map<String, String>,
+        raopTxt: Map<String, String>,
+    ): String {
+        val raopInfo = ServiceInfo.create(
+            "${MdnsConfig.SERVICE_TYPE_RAOP}.local.",
+            MdnsConfig.raopServiceName(mac, effectiveName),
+            MdnsConfig.AIRPLAY_PORT,
+            0,
+            0,
+            raopTxt
+        )
+        jmdns.registerService(raopInfo)
+
+        val airPlayInfo = ServiceInfo.create(
+            "${MdnsConfig.SERVICE_TYPE_AIRPLAY}.local.",
+            effectiveName,
+            MdnsConfig.AIRPLAY_PORT,
+            0,
+            0,
+            airPlayTxt
+        )
+        jmdns.registerService(airPlayInfo)
+
+        val actual = airPlayInfo.name.ifBlank { effectiveName }
+        Logger.i("JmDNS registered _airplay._tcp & _raop._tcp as '$actual' on ${addr?.hostAddress ?: "default"}")
+        return actual
+    }
+
+    private fun startInterfaceHotplugMonitor() {
+        monitorJob?.cancel()
+        monitorScope?.cancel()
+        val sc = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        monitorScope = sc
+        monitorJob = sc.launch {
+            while (isActive && started) {
+                delay(2000L)
+                runCatching { reconcileInterfaces() }
+            }
+        }
+    }
+
+    @Synchronized
+    private fun reconcileInterfaces() {
+        if (!started) return
+        val discovered = WindowsIdentity.discoverLanInterfaces().let { list ->
+            val phys = list.filter { it.score >= 100 }
+            phys.ifEmpty { list }
+        }
+        val currentMap = discovered.associateBy { it.ipv4.hostAddress }
+        val currentIps = currentMap.keys
+
+        if (currentIps == lastKnownIps) return
+
+        val removed = lastKnownIps - currentIps
+        val added = currentIps - lastKnownIps
+
+        for (ip in removed) {
+            boundInstances.remove(ip)?.let { jmdns ->
+                Logger.i("Network/USB interface $ip disconnected — removing JmDNS binding")
+                runCatching { jmdns.unregisterAllServices() }
+                runCatching { jmdns.close() }
+            }
+        }
+
+        if (added.isNotEmpty()) {
+            defaultFallbackInstance?.let { jmdns ->
+                runCatching { jmdns.unregisterAllServices() }
+                runCatching { jmdns.close() }
+                defaultFallbackInstance = null
+            }
+            for (ip in added) {
+                val iface = currentMap[ip] ?: continue
+                val label = if (iface.isUsbNetwork) "USB network interface" else "LAN interface"
+                Logger.i("Detected new $label $ip (${iface.nif.displayName}) — binding AirPlay mDNS")
+                registerOnAddress(iface.ipv4, cachedEffectiveName, cachedMac, cachedAirPlayTxt, cachedRaopTxt)
+            }
+        }
+
+        lastKnownIps = currentIps.toSet()
+        unicastResponder?.refreshMulticastInterfaces()
+        onNetworkInterfacesChanged(
+            discovered.map { it.ipv4.hostAddress },
+            discovered.filter { it.isUsbNetwork }.map { it.ipv4.hostAddress }
+        )
+    }
+
     @Synchronized
     fun stop() {
+        started = false
+        monitorJob?.cancel()
+        monitorJob = null
+        monitorScope?.cancel()
+        monitorScope = null
+
         try {
             unicastResponder?.stop()
         } catch (e: Exception) {
@@ -125,12 +251,17 @@ class WindowsMdnsService(
             unicastResponder = null
         }
 
-        for (jmdns in instances) {
+        for (jmdns in boundInstances.values) {
             runCatching { jmdns.unregisterAllServices() }
             runCatching { jmdns.close() }
         }
-        instances.clear()
-        started = false
+        boundInstances.clear()
+        defaultFallbackInstance?.let { jmdns ->
+            runCatching { jmdns.unregisterAllServices() }
+            runCatching { jmdns.close() }
+        }
+        defaultFallbackInstance = null
+        lastKnownIps = emptySet()
         onStateChange(ProtocolState.DISABLED)
         Logger.i("Windows mDNS advertising stopped")
     }
@@ -140,7 +271,8 @@ class WindowsMdnsService(
         start(displayNameOverride)
     }
 
-    fun activeJmDnsInstances(): List<JmDNS> = instances.toList()
+    fun activeJmDnsInstances(): List<JmDNS> =
+        (boundInstances.values + listOfNotNull(defaultFallbackInstance)).toList()
 }
 
 /**

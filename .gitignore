@@ -43,6 +43,7 @@ local.defaults.properties
 # Generated files
 app/src/main/assets/
 native-build/
+native-deps/
 release/
 desktop/native/
 

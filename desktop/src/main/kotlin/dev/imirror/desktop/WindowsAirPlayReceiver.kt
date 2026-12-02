@@ -5,6 +5,8 @@ import dev.imirror.desktop.media.DesktopRaopAudioPlayer
 import dev.imirror.desktop.media.DoubleBufferedFrameHolder
 import dev.imirror.desktop.media.FfmpegVideoDecoder
 import dev.imirror.desktop.media.WindowsUrlVideoPlayer
+import dev.imirror.desktop.usb.QuickTimeUsbReceiver
+import dev.imirror.desktop.usb.UsbStatusSnapshot
 import dev.imirror.receiver.airplay.NowPlayingInfo
 import dev.imirror.receiver.airplay.PhotoImageType
 import dev.imirror.receiver.airplay.RtspHandler
@@ -50,6 +52,7 @@ data class DesktopUiState(
     val pairingPin: String? = null,
     val hasVideoStream: Boolean = false,
     val errorMessage: String? = null,
+    val usbStatus: UsbStatusSnapshot = UsbStatusSnapshot(),
 )
 
 /**
@@ -73,6 +76,8 @@ class WindowsAirPlayReceiver(
     private var rtspHandler: RtspHandler? = null
     private var timingHandler: TimingHandler? = null
     private var dacpClient: WindowsDacpClient? = null
+    private var usbReceiver: QuickTimeUsbReceiver? = null
+    @Volatile private var usbStreamActive = false
 
     private var legacyVideoDecoder: FfmpegVideoDecoder? = null
     private var legacyAudioPlayer: DesktopRaopAudioPlayer? = null
@@ -126,9 +131,65 @@ class WindowsAirPlayReceiver(
 
                 mdnsService = WindowsMdnsService(
                     identityProvider = { currentIdentity() },
-                    onStateChange = { st -> updateState { copy(protocolState = st, errorMessage = null) } },
-                    onActualNameRegistered = { actual -> updateState { copy(registeredName = actual) } }
+                    onStateChange = { st ->
+                        if (!usbStreamActive) {
+                            updateState { copy(protocolState = st, errorMessage = null) }
+                        }
+                    },
+                    onActualNameRegistered = { actual -> updateState { copy(registeredName = actual) } },
+                    onNetworkInterfacesChanged = { allIps, usbIps ->
+                        updateState { copy(lanAddresses = allIps) }
+                        usbReceiver?.updateUsbNetworkIps(usbIps)
+                    }
                 ).also { it.start(identity.deviceName) }
+
+                usbReceiver = QuickTimeUsbReceiver(
+                    frameSink = frameHolder,
+                    displayWidth = { mirrorW },
+                    displayHeight = { mirrorH },
+                    audioEnabledProvider = { settings.audioEnabled },
+                    canAutoStartDirectUsb = { !videoPlaying && _uiState.value.protocolState != ProtocolState.CONNECTED },
+                    onDirectStreamStarted = { label ->
+                        usbStreamActive = true
+                        videoPlaying = true
+                        updateState {
+                            copy(
+                                protocolState = ProtocolState.CONNECTED,
+                                senderName = label,
+                                photo = null,
+                                nowPlaying = null,
+                                pairingPin = null,
+                                hasVideoStream = true,
+                                errorMessage = null,
+                            )
+                        }
+                    },
+                    onDirectStreamStopped = {
+                        if (usbStreamActive) {
+                            usbStreamActive = false
+                            videoPlaying = false
+                            StreamStats.resetStreams()
+                            frameHolder.clear()
+                            updateState {
+                                copy(
+                                    protocolState = if (mdnsService != null) ProtocolState.ADVERTISING else ProtocolState.DISABLED,
+                                    hasVideoStream = false,
+                                    photo = null,
+                                    nowPlaying = null,
+                                    pairingPin = null,
+                                )
+                            }
+                        }
+                    }
+                ).also { usb ->
+                    usb.updateUsbNetworkIps(WindowsIdentity.activeUsbAddresses().map { ip -> ip.hostAddress })
+                    usb.start(newScope)
+                    newScope.launch {
+                        usb.status.collect { snap ->
+                            updateState { copy(usbStatus = snap) }
+                        }
+                    }
+                }
 
                 dacpClient = WindowsDacpClient { mdnsService?.activeJmDnsInstances().orEmpty() }
 
@@ -190,11 +251,14 @@ class WindowsAirPlayReceiver(
     @Synchronized
     fun stop() {
         Logger.i("Stopping WindowsAirPlayReceiver")
+        usbStreamActive = false
+        runCatching { usbReceiver?.stop() }
         runCatching { rtspHandler?.stop() }
         runCatching { timingHandler?.stop() }
         runCatching { mdnsService?.stop() }
         runCatching { dacpClient?.stop() }
         releaseMediaComponents()
+        usbReceiver = null
         rtspHandler = null
         timingHandler = null
         mdnsService = null
@@ -233,8 +297,18 @@ class WindowsAirPlayReceiver(
     }
 
     fun disconnectActiveSession() {
+        if (usbStreamActive) {
+            usbReceiver?.disconnectDirectSession()
+        }
         rtspHandler?.disconnectActiveClient()
     }
+
+    fun connectUsbNow() {
+        usbReceiver?.connectDirectNow()
+    }
+
+    fun refreshUsbStatus(): UsbStatusSnapshot =
+        usbReceiver?.refreshDiagnosticsOnly() ?: _uiState.value.usbStatus
 
     fun sendRemoteCommand(cmd: String) {
         dacpClient?.sendCommand(cmd)

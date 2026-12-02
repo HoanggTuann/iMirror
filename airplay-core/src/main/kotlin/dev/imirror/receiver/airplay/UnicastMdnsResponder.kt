@@ -61,7 +61,9 @@ class UnicastMdnsResponder(
      * Injectable for tests. Returns EVERY address this device currently holds —
      * see [isOwnAddress] for why one address is not enough.
      */
-    private val localAddressesProvider: () -> Set<InetAddress> = { allLocalAddresses() }
+    private val localAddressesProvider: () -> Set<InetAddress> = { allLocalAddresses() },
+    /** Optional per-querier address resolver so multi-homed hosts reply with the matching subnet IP. */
+    private val localAddressForPeerProvider: ((InetAddress) -> Inet4Address?)? = null
 ) {
 
     // MAC with colons stripped — used in the RAOP instance name and our hostname label.
@@ -81,6 +83,8 @@ class UnicastMdnsResponder(
     @Volatile private var running = false
     @Volatile private var socket: MulticastSocket? = null
     private var thread: Thread? = null
+    private val joinedInterfaceNames = HashSet<String>()
+    private val multicastJoinLock = Any()
 
     // Every address this device holds, refreshed periodically — see [isOwnAddress].
     @Volatile private var cachedLocalAddresses: Set<InetAddress> = emptySet()
@@ -123,6 +127,34 @@ class UnicastMdnsResponder(
         raopInstance = instanceLabels("$macHex@$newName", SERVICE_RAOP)
     }
 
+    /** Joins the mDNS multicast group on any newly attached interfaces (e.g. USB Ethernet hotplug). */
+    fun refreshMulticastInterfaces() {
+        localAddressesStamp = 0L
+        val sock = socket ?: return
+        val group = runCatching { InetAddress.getByName(MDNS_GROUP) }.getOrNull() ?: return
+        joinActiveMulticastInterfaces(sock, group)
+    }
+
+    private fun joinActiveMulticastInterfaces(sock: MulticastSocket, group: InetAddress): Boolean {
+        val nifs = pickMulticastInterfaces()
+        var joinedAny = false
+        synchronized(multicastJoinLock) {
+            for (nif in nifs) {
+                if (joinedInterfaceNames.contains(nif.name)) {
+                    joinedAny = true
+                    continue
+                }
+                runCatching {
+                    sock.joinGroup(InetSocketAddress(group, MDNS_PORT), nif)
+                    joinedInterfaceNames.add(nif.name)
+                    joinedAny = true
+                    Logger.i("Unicast mDNS joined multicast on ${nif.displayName} (${nif.name})")
+                }
+            }
+        }
+        return joinedAny
+    }
+
     // ─── Receive loop ────────────────────────────────────────────────────────
 
     private fun runLoop() {
@@ -133,14 +165,7 @@ class UnicastMdnsResponder(
             }
             socket = sock
             val group = InetAddress.getByName(MDNS_GROUP)
-            val nifs = pickMulticastInterfaces()
-            var joinedAny = false
-            for (nif in nifs) {
-                runCatching {
-                    sock.joinGroup(InetSocketAddress(group, MDNS_PORT), nif)
-                    joinedAny = true
-                }
-            }
+            val joinedAny = joinActiveMulticastInterfaces(sock, group)
             if (!joinedAny) {
                 @Suppress("DEPRECATION")
                 sock.joinGroup(group)
@@ -156,13 +181,15 @@ class UnicastMdnsResponder(
                 // Source port 5353 = fully-compliant mDNS querier; anything else is a
                 // "legacy" one-shot query (RFC 6762 §6.7) needing ID echo and short TTLs.
                 val legacy = packet.port != MDNS_PORT
-                val response = buildResponse(packet.data, packet.length, legacy) ?: continue
+                val response = buildResponse(packet.data, packet.length, legacy, src) ?: continue
                 sock.send(DatagramPacket(response, response.size, src, packet.port))
                 Logger.d("Unicast mDNS answer sent to ${src.hostAddress}:${packet.port}")
             }
         } catch (e: Exception) {
             // Socket.close() during stop() lands here too — only log real failures.
             if (running) Logger.e("Unicast mDNS responder terminated", e)
+        } finally {
+            synchronized(multicastJoinLock) { joinedInterfaceNames.clear() }
         }
     }
 
@@ -227,7 +254,12 @@ class UnicastMdnsResponder(
      *   response then echoes the query ID, repeats the question, and caps TTLs
      *   at 10 s as RFC 6762 §6.7 requires.
      */
-    internal fun buildResponse(data: ByteArray, length: Int, legacy: Boolean): ByteArray? {
+    internal fun buildResponse(
+        data: ByteArray,
+        length: Int,
+        legacy: Boolean,
+        remoteAddress: InetAddress? = null
+    ): ByteArray? {
         if (length < DNS_HEADER_SIZE) return null
         val id = readU16(data, 0)
         val flags = readU16(data, 2)
@@ -251,7 +283,7 @@ class UnicastMdnsResponder(
 
         val answers = mutableListOf<Record>()
         val additionals = mutableListOf<Record>()
-        val address = localAddressProvider()
+        val address = remoteAddress?.let { localAddressForPeerProvider?.invoke(it) } ?: localAddressProvider()
 
         for (q in questions) {
             when {

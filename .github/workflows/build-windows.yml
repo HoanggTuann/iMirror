@@ -63,14 +63,49 @@ jobs:
         with:
           arch: x64
 
-      - name: Build native JNI DLLs (playfair.dll + alac.dll)
+      - name: Fetch libusb-win32 and libusb-1.0 Windows x64 SDKs
         shell: pwsh
         run: |
-          cmake -S app/src/main/cpp -B native-build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+          New-Item -ItemType Directory -Force -Path native-deps | Out-Null
+          Invoke-WebRequest -Uri "https://github.com/mcuee/libusb-win32/releases/download/release_1.4.0.2/libusb-win32-bin-1.4.0.2.zip" -OutFile "native-deps/libusb0.zip"
+          Expand-Archive -Path "native-deps/libusb0.zip" -DestinationPath "native-deps/libusb0" -Force
+
+          Invoke-WebRequest -Uri "https://github.com/libusb/libusb/releases/download/v1.0.30/libusb-1.0.30.7z" -OutFile "native-deps/libusb1.7z"
+          7z x "native-deps/libusb1.7z" "-onative-deps/libusb1" -y | Out-Null
+
+      - name: Build native JNI DLLs (playfair.dll + alac.dll + imirror_usb.dll)
+        shell: pwsh
+        run: |
+          $libusb0Inc = (Get-ChildItem -Path "native-deps/libusb0" -Recurse -Filter "lusb0_usb.h" | Select-Object -First 1).DirectoryName
+          $libusb0Lib = (Get-ChildItem -Path "native-deps/libusb0" -Recurse -Filter "libusb.lib" | Where-Object { $_.FullName -match "msvc_x64" } | Select-Object -First 1).FullName
+          $libusb0Dll = (Get-ChildItem -Path "native-deps/libusb0" -Recurse -Filter "libusb0.dll" | Where-Object { $_.FullName -match "amd64" } | Select-Object -First 1).FullName
+
+          $libusb1Inc = (Get-ChildItem -Path "native-deps/libusb1" -Recurse -Filter "libusb.h" | Select-Object -First 1).DirectoryName
+          $libusb1Lib = (Get-ChildItem -Path "native-deps/libusb1" -Recurse -Filter "libusb-1.0.lib" | Where-Object { $_.FullName -match "MS64\\dll" -or $_.FullName -match "VS.*\\MS64\\dll" } | Select-Object -First 1).FullName
+          $libusb1Dll = (Get-ChildItem -Path "native-deps/libusb1" -Recurse -Filter "libusb-1.0.dll" | Where-Object { $_.FullName -match "MS64\\dll" -or $_.FullName -match "VS.*\\MS64\\dll" } | Select-Object -First 1).FullName
+
+          foreach ($v in @($libusb0Inc, $libusb0Lib, $libusb0Dll, $libusb1Inc, $libusb1Lib, $libusb1Dll)) {
+            if ([string]::IsNullOrWhiteSpace($v) -or !(Test-Path $v)) {
+              throw "Missing native USB dependency path: '$v'"
+            }
+          }
+
+          cmake -S app/src/main/cpp -B native-build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release `
+            -DIMIRROR_BUILD_USB_BRIDGE=ON `
+            -DLIBUSB0_INCLUDE_DIR="$libusb0Inc" `
+            -DLIBUSB0_LIBRARY="$libusb0Lib" `
+            -DLIBUSB1_INCLUDE_DIR="$libusb1Inc" `
+            -DLIBUSB1_LIBRARY="$libusb1Lib"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           cmake --build native-build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
           $dest = "desktop/native/windows-x86_64"
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Get-ChildItem -Path native-build -Recurse -Filter "*.dll" | Copy-Item -Destination $dest -Force
+          Copy-Item -Path $libusb0Dll -Destination $dest -Force
+          Copy-Item -Path $libusb1Dll -Destination $dest -Force
           Get-ChildItem $dest
 
       - name: Set up Gradle
@@ -96,9 +131,9 @@ jobs:
           jpackage `
             --type app-image `
             --name "iMirror" `
-            --app-version "1.0.0" `
+            --app-version "1.1.0" `
             --vendor "iMirror Open Source" `
-            --description "Free open-source AirPlay receiver for Windows (no watermark, no ads, no limits)" `
+            --description "Free open-source AirPlay 2 & USB screen receiver for Windows (no watermark, no ads, no limits)" `
             --input desktop/build/jpackage-input `
             --main-jar desktop.jar `
             --main-class dev.imirror.desktop.MainKt `
@@ -110,7 +145,7 @@ jobs:
             --java-options '-Xmx1024m' `
             --dest $jpackageOut
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path "$jpackageOut/iMirror" -DestinationPath "release/iMirror-1.0.0-Windows-x64-Portable.zip" -Force
+          Compress-Archive -Path "$jpackageOut/iMirror" -DestinationPath "release/iMirror-1.1.0-Windows-x64-Portable.zip" -Force
 
       - name: Build Windows Installer (.exe) with Inno Setup
         shell: pwsh
@@ -119,7 +154,7 @@ jobs:
           if (!(Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc "/DAppVersion=1.0.0" "packaging\windows\iMirror.iss"
+          & $iscc "/DAppVersion=1.1.0" "packaging\windows\iMirror.iss"
           Get-ChildItem release
 
       - name: Upload Windows build artifacts
@@ -127,8 +162,8 @@ jobs:
         with:
           name: iMirror-Windows-x64
           path: |
-            release/iMirror-1.0.0-Windows-x64-Setup.exe
-            release/iMirror-1.0.0-Windows-x64-Portable.zip
+            release/iMirror-1.1.0-Windows-x64-Setup.exe
+            release/iMirror-1.1.0-Windows-x64-Portable.zip
 
       - name: Publish Windows GitHub Release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -136,22 +171,25 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          $tag = "v1.0.0-windows"
+          $tag = "v1.1.0-windows"
           $notes = @"
-          iMirror for Windows (x64) — Free open-source AirPlay 2 screen mirroring receiver for Windows 10/11.
+          iMirror for Windows (x64) 1.1.0 — Free open-source AirPlay 2 & Wired USB iOS screen mirroring receiver for Windows 10/11.
 
-          - Mirror iPhone, iPad, or Mac screen to Windows via native AirPlay Screen Mirroring
-          - Full audio support (AAC-ELD, AAC-LC, ALAC) + AirPlay Photos & URL Video
+          - Mirror iPhone, iPad, or Mac screen to Windows via Wi-Fi AirPlay 2 OR Wired USB cable
+          - **Wired USB mode**:
+            - USB Personal Hotspot (`Apple Mobile Device Ethernet`) auto-detected with hotplug mDNS
+            - Direct QuickTime USB AV capture (`H.264` + `48kHz PCM`) via `libusb-win32` — works even without Wi-Fi or Hotspot
+          - Full audio support (AAC-ELD, AAC-LC, ALAC, USB LPCM) + AirPlay Photos & URL Video
           - No watermark, no ads, no time limit, no resolution cap
           - Downloads:
-            - **iMirror-1.0.0-Windows-x64-Setup.exe** — Windows installer (includes optional Windows Firewall rule)
-            - **iMirror-1.0.0-Windows-x64-Portable.zip** — Portable app (extract and run iMirror.exe, no Java required)
+            - **iMirror-1.1.0-Windows-x64-Setup.exe** — Windows installer (includes optional Windows Firewall rule)
+            - **iMirror-1.1.0-Windows-x64-Portable.zip** — Portable app (extract and run iMirror.exe, no Java required)
           "@
           $ErrorActionPreference = 'Continue'
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "release/iMirror-1.0.0-Windows-x64-Setup.exe" "release/iMirror-1.0.0-Windows-x64-Portable.zip" --clobber
+            gh release upload $tag "release/iMirror-1.1.0-Windows-x64-Setup.exe" "release/iMirror-1.1.0-Windows-x64-Portable.zip" --clobber
           } else {
-            gh release create $tag "release/iMirror-1.0.0-Windows-x64-Setup.exe" "release/iMirror-1.0.0-Windows-x64-Portable.zip" --title "iMirror for Windows 1.0.0" --notes $notes
+            gh release create $tag "release/iMirror-1.1.0-Windows-x64-Setup.exe" "release/iMirror-1.1.0-Windows-x64-Portable.zip" --title "iMirror for Windows 1.1.0 (Wi-Fi + USB)" --notes $notes
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

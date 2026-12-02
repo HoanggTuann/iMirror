@@ -45,5 +45,25 @@ else()
     endif()
     if(WIN32)
         target_compile_definitions(alac PRIVATE TARGET_OS_WIN32=1)
+
+        option(IMIRROR_BUILD_USB_BRIDGE "Build Windows imirror_usb JNI bridge" OFF)
+        if(IMIRROR_BUILD_USB_BRIDGE)
+            add_library(imirror_usb SHARED
+                imirror_usb_jni.cpp)
+            target_include_directories(imirror_usb PRIVATE
+                ${JNI_INCLUDE_DIRS}
+                "${LIBUSB0_INCLUDE_DIR}"
+                "${LIBUSB1_INCLUDE_DIR}")
+            target_link_libraries(imirror_usb PRIVATE
+                "${LIBUSB0_LIBRARY}"
+                "${LIBUSB1_LIBRARY}"
+                delayimp)
+            if(MSVC)
+                target_compile_options(imirror_usb PRIVATE /W2 /EHsc)
+                target_link_options(imirror_usb PRIVATE
+                    "/DELAYLOAD:libusb0.dll"
+                    "/DELAYLOAD:libusb-1.0.dll")
+            endif()
+        endif()
     endif()
 endif()

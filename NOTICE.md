@@ -93,11 +93,12 @@ Retrieved via Gradle, not vendored into this repository:
 | FlatLaf (`com.formdev:flatlaf`) | Apache-2.0 |
 | Bytedeco JavaCPP & FFmpeg (`org.bytedeco:ffmpeg`) | GPL-2.0+ / LGPL-2.1+ / Apache-2.0 |
 
-## 6. Windows Desktop Target
+## 6. Windows Desktop & Wired USB Target
 
 Added in `HoanggTuann/iMirror`:
 - `:airplay-core`: extracted pure-JVM AirPlay 2 / RAOP protocol stack shared between Android (`:app`) and Windows (`:desktop`).
-- `:desktop`: native Windows x64 receiver UI (FlatLaf + Swing + Direct3D double-buffered video canvas, JmDNS + `UnicastMdnsResponder`, FFmpeg H.264 / AAC-ELD / AAC-LC / ALAC decoding, JavaSound PCM playback, `playfair.dll` + `alac.dll` via JNI).
+- `:desktop`: native Windows x64 receiver UI (FlatLaf + Swing + Direct3D double-buffered video canvas, JmDNS + `UnicastMdnsResponder` with USB/LAN interface hotplug, FFmpeg H.264 / AAC-ELD / AAC-LC / ALAC decoding, JavaSound PCM playback, `playfair.dll` + `alac.dll` + `imirror_usb.dll` via JNI).
+- Wired USB QuickTime screen & audio protocol implementation (`desktop/src/main/kotlin/dev/imirror/desktop/usb/`) informed by [danielpaulus/quicktime_video_hack](https://github.com/danielpaulus/quicktime_video_hack) (MIT), paired at runtime with [libusb](https://github.com/libusb/libusb) (LGPL-2.1) and [libusb-win32](https://github.com/mcuee/libusb-win32) (LGPL-2.1 / GPL-2.0+).
 
 ---
 

@@ -247,6 +247,33 @@ class UnicastMdnsResponderTest {
         assertTrue(!responder.isOwnAddress(InetAddress.getByName("192.0.2.200")))
     }
 
+    @Test
+    fun `per-peer address resolver replies with matching USB or WiFi subnet IP`() {
+        val usbIp = InetAddress.getByName("172.20.10.2") as Inet4Address
+        val wifiIp = InetAddress.getByName("192.168.1.50") as Inet4Address
+        val multiHomed = UnicastMdnsResponder(
+            displayName = "PC Test",
+            macAddress = "00:11:22:33:44:55",
+            airPlayPort = 7000,
+            airPlayTxt = mapOf("deviceid" to "00:11:22:33:44:55"),
+            raopTxt = mapOf("vn" to "65537"),
+            localAddressProvider = { wifiIp },
+            localAddressForPeerProvider = { peer ->
+                if (peer.hostAddress.startsWith("172.20.10.")) usbIp else wifiIp
+            }
+        )
+
+        val q = query("_airplay._tcp.local", UnicastMdnsResponder.TYPE_PTR)
+        val usbReply = multiHomed.buildResponse(q, q.size, legacy = true, remoteAddress = InetAddress.getByName("172.20.10.1"))
+        val wifiReply = multiHomed.buildResponse(q, q.size, legacy = true, remoteAddress = InetAddress.getByName("192.168.1.15"))
+
+        assertNotNull(usbReply)
+        assertNotNull(wifiReply)
+        assertTrue(containsBytes(usbReply!!, usbIp.address))
+        assertTrue(!containsBytes(usbReply, wifiIp.address))
+        assertTrue(containsBytes(wifiReply!!, wifiIp.address))
+    }
+
     private fun containsBytes(packet: ByteArray, needle: ByteArray): Boolean {
         outer@ for (i in 0..packet.size - needle.size) {
             for (j in needle.indices) {

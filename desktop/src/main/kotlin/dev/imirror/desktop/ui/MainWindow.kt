@@ -60,6 +60,7 @@ class MainWindow(
 
     private val waitingPanel = WaitingPanel(
         onOpenSettings = { openSettings() },
+        onUsbHelp = { openUsbSetupDialog() },
         onRestart = {
             Thread { receiver.applySettingsAndRestart(receiver.currentSettings()) }.start()
         },
@@ -67,6 +68,26 @@ class MainWindow(
         onOpenLogs = { LogsDialog(this).isVisible = true },
         onToggleFullscreen = { toggleFullscreen() }
     )
+
+    private var usbSetupDialog: UsbSetupDialog? = null
+
+    private fun openUsbSetupDialog() {
+        val existing = usbSetupDialog
+        if (existing != null && existing.isDisplayable) {
+            existing.updateSnapshot(receiver.refreshUsbStatus())
+            existing.toFront()
+            return
+        }
+        val dlg = UsbSetupDialog(
+            owner = this,
+            initialStatus = receiver.refreshUsbStatus(),
+            onRefresh = { receiver.refreshUsbStatus() },
+            onConnectDirectUsb = { receiver.connectUsbNow() },
+            onFirewallHelp = { FirewallHelper.showAndConfigure(this) },
+        )
+        usbSetupDialog = dlg
+        dlg.isVisible = true
+    }
 
     private val nowPlayingPanel = NowPlayingPanel(
         onDacpCommand = { cmd -> receiver.sendRemoteCommand(cmd) },
@@ -110,6 +131,7 @@ class MainWindow(
     private fun renderState(state: DesktopUiState) {
         lastState = state
         waitingPanel.update(state)
+        usbSetupDialog?.takeIf { it.isShowing }?.updateSnapshot(state.usbStatus)
         pinOverlay.setPin(state.pairingPin)
 
         val showVideoOrPhoto = state.protocolState == ProtocolState.CONNECTED &&

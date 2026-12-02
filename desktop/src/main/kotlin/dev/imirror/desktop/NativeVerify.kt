@@ -1,10 +1,11 @@
 package dev.imirror.desktop
 
+import dev.imirror.desktop.usb.NativeUsbBridge
 import dev.imirror.receiver.airplay.handshake.AlacDecoder
 import dev.imirror.receiver.airplay.handshake.FairPlay
 
 /**
- * Smoke test invoked in CI (`:desktop:verifyNativeJni`) after building `playfair.dll` and `alac.dll`.
+ * Smoke test invoked in CI (`:desktop:verifyNativeJni`) after building `playfair.dll`, `alac.dll`, and `imirror_usb.dll`.
  */
 fun main() {
     val alac = AlacDecoder(44100, 2, 352)
@@ -25,4 +26,10 @@ fun main() {
     val key = fp.decrypt(ByteArray(72))
     require(key.size == 16) { "Expected 16-byte FairPlay output, got ${key.size}" }
     println("Verified playfair.dll JNI decrypt OK (${key.size} bytes)")
+
+    val usbDevices = NativeUsbBridge.verifyJniLink()
+    require(NativeUsbBridge.isAvailable) {
+        "imirror_usb.dll failed to load: ${NativeUsbBridge.unavailableReason}"
+    }
+    println("Verified imirror_usb.dll + libusb0.dll + libusb-1.0.dll JNI link OK (devices=${usbDevices.size})")
 }

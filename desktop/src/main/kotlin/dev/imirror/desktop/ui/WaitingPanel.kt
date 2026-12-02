@@ -1,6 +1,7 @@
 package dev.imirror.desktop.ui
 
 import dev.imirror.desktop.DesktopUiState
+import dev.imirror.desktop.usb.UsbConnectionState
 import dev.imirror.receiver.service.ProtocolState
 import java.awt.BorderLayout
 import java.awt.Color
@@ -29,6 +30,7 @@ import javax.swing.SwingConstants
  */
 class WaitingPanel(
     private val onOpenSettings: () -> Unit,
+    private val onUsbHelp: () -> Unit,
     private val onRestart: () -> Unit,
     private val onFirewallHelp: () -> Unit,
     private val onOpenLogs: () -> Unit,
@@ -57,6 +59,16 @@ class WaitingPanel(
         alignmentX = Component.CENTER_ALIGNMENT
     }
 
+    private val usbDot = JLabel("●").apply {
+        font = Font("Segoe UI", Font.BOLD, 12)
+        foreground = Color(0x6B7280)
+    }
+
+    private val usbStatusLabel = JLabel("USB: Ready for wired iPhone/iPad connection").apply {
+        font = Font("Segoe UI", Font.PLAIN, 13)
+        foreground = Color(0x9CA3AF)
+    }
+
     private val step3Body = JLabel("Tap Screen Mirroring and select this PC").apply {
         font = Font("Segoe UI", Font.PLAIN, 13)
         foreground = Color(0xD1D5DB)
@@ -75,7 +87,7 @@ class WaitingPanel(
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             isOpaque = false
             border = BorderFactory.createEmptyBorder(32, 36, 32, 36)
-            maximumSize = Dimension(820, 660)
+            maximumSize = Dimension(880, 700)
         }
 
         val iconLabel = JLabel(ImageIcon(AppIcon.renderIcon(72))).apply {
@@ -88,7 +100,7 @@ class WaitingPanel(
             alignmentX = Component.CENTER_ALIGNMENT
         }
 
-        val badgeLabel = JLabel("AirPlay 2 · No Watermark · No Ads · Unlimited").apply {
+        val badgeLabel = JLabel("AirPlay 2 + Wired USB · No Watermark · No Ads · Unlimited").apply {
             font = Font("Segoe UI", Font.PLAIN, 13)
             foreground = Color(0x60A5FA)
             alignmentX = Component.CENTER_ALIGNMENT
@@ -109,6 +121,11 @@ class WaitingPanel(
                 foreground = Color(0x6B7280)
                 alignmentX = Component.CENTER_ALIGNMENT
             }
+            val usbRow = JPanel(FlowLayout(FlowLayout.CENTER, 6, 0)).apply {
+                isOpaque = false
+                add(usbDot)
+                add(usbStatusLabel)
+            }
             add(statusRow)
             add(Box.createVerticalStrut(10))
             add(caption)
@@ -116,27 +133,30 @@ class WaitingPanel(
             add(deviceNameLabel)
             add(Box.createVerticalStrut(6))
             add(networkLabel)
+            add(Box.createVerticalStrut(8))
+            add(usbRow)
         }
 
         val stepsRow = JPanel(GridLayout(1, 3, 14, 0)).apply {
             isOpaque = false
             alignmentX = Component.CENTER_ALIGNMENT
-            maximumSize = Dimension(780, 140)
-            add(stepCard("1. Same Wi-Fi", JLabel("<html>Connect your iPhone, iPad, or Mac and this Windows PC to the same Wi-Fi network.</html>").apply {
+            maximumSize = Dimension(820, 148)
+            add(stepCard("1. Wi-Fi or USB Cable", JLabel("<html>Connect on the same Wi-Fi, OR plug USB cable (Personal Hotspot / Direct QuickTime USB) for zero router lag.</html>").apply {
                 font = Font("Segoe UI", Font.PLAIN, 13)
                 foreground = Color(0xD1D5DB)
             }))
-            add(stepCard("2. Control Centre", JLabel("<html>Swipe down from the top-right on iPhone/iPad (or Menu Bar on Mac) to open Screen Mirroring.</html>").apply {
+            add(stepCard("2. Control Centre", JLabel("<html>Swipe down on iPhone/iPad (or Menu Bar on Mac) to open Screen Mirroring, or connect directly via USB.</html>").apply {
                 font = Font("Segoe UI", Font.PLAIN, 13)
                 foreground = Color(0xD1D5DB)
             }))
             add(stepCard("3. Tap to Mirror", step3Body))
         }
 
-        val actionBar = JPanel(FlowLayout(FlowLayout.CENTER, 10, 0)).apply {
+        val actionBar = JPanel(FlowLayout(FlowLayout.CENTER, 10, 6)).apply {
             isOpaque = false
             alignmentX = Component.CENTER_ALIGNMENT
             add(actionButton("Settings", primary = true) { onOpenSettings() })
+            add(actionButton("USB Setup") { onUsbHelp() })
             add(actionButton("Restart Receiver") { onRestart() })
             add(actionButton("Firewall Check") { onFirewallHelp() })
             add(actionButton("Copy IP") {
@@ -179,7 +199,7 @@ class WaitingPanel(
         when (state.protocolState) {
             ProtocolState.ADVERTISING -> {
                 statusDot.foreground = Color(0x30D158)
-                statusText.text = "Ready for AirPlay connections"
+                statusText.text = "Ready for AirPlay & USB connections"
             }
             ProtocolState.CONNECTED -> {
                 statusDot.foreground = Color(0x0A84FF)
@@ -193,6 +213,15 @@ class WaitingPanel(
                 statusDot.foreground = Color(0xFF9F0A)
                 statusText.text = "Starting AirPlay receiver..."
             }
+        }
+
+        val usb = state.usbStatus
+        usbStatusLabel.text = "USB: ${usb.summary}"
+        usbDot.foreground = when (usb.state) {
+            UsbConnectionState.STREAMING, UsbConnectionState.USB_HOTSPOT_READY -> Color(0x30D158)
+            UsbConnectionState.ACTIVATING -> Color(0x60A5FA)
+            UsbConnectionState.NEEDS_DRIVER, UsbConnectionState.UNAVAILABLE -> Color(0xFF9F0A)
+            UsbConnectionState.NO_DEVICE -> Color(0x6B7280)
         }
     }
 

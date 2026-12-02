@@ -27,11 +27,21 @@ object WindowsIdentity {
         val nif: NetworkInterface,
         val ipv4: Inet4Address,
         val macAddress: String?,
-        val score: Int
+        val score: Int,
+        val isUsbNetwork: Boolean = false,
+        val prefixLength: Int = 24,
     )
 
+    internal fun isUsbTetheringAdapter(displayName: String, ipHost: String): Boolean {
+        val lower = displayName.lowercase()
+        return "apple mobile device ethernet" in lower ||
+            ("apple" in lower && ("ethernet" in lower || "usb" in lower)) ||
+            "usb ncm" in lower ||
+            ipHost.startsWith("172.20.10.")
+    }
+
     /**
-     * Enumerates active LAN IPv4 interfaces ordered by preference (physical Wi-Fi / Ethernet first).
+     * Enumerates active LAN IPv4 interfaces ordered by preference (USB Ethernet / Wi-Fi / Ethernet first).
      */
     fun discoverLanInterfaces(): List<LanInterface> = try {
         val all = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
@@ -44,6 +54,9 @@ object WindowsIdentity {
 
             val displayLower = (nif.displayName + " " + nif.name).lowercase()
             val isVirtualName = VIRTUAL_TOKENS.any { it in displayLower }
+            val usbNet = isUsbTetheringAdapter(displayLower, ipv4.hostAddress)
+            val prefixLen = nif.interfaceAddresses.firstOrNull { it.address == ipv4 }
+                ?.networkPrefixLength?.toInt()?.coerceIn(1, 32) ?: 24
             val mac = runCatching { nif.hardwareAddress }
                 .getOrNull()
                 ?.takeIf { it.size == 6 }
@@ -53,11 +66,12 @@ object WindowsIdentity {
             if (!isVirtualName) score += 100
             if (ipv4.isSiteLocalAddress) score += 50
             if (mac != null) score += 20
+            if (usbNet) score += 25
             if ("wi-fi" in displayLower || "wifi" in displayLower || "wireless" in displayLower || "wlan" in displayLower) score += 15
             if ("ethernet" in displayLower || "realtek" in displayLower || "intel" in displayLower) score += 10
             if (nif.supportsMulticast()) score += 10
 
-            LanInterface(nif, ipv4, mac, score)
+            LanInterface(nif, ipv4, mac, score, isUsbNetwork = usbNet, prefixLength = prefixLen)
         }.sortedByDescending { it.score }
     } catch (e: Exception) {
         Logger.w("Failed enumerating network interfaces: ${e.message}")
@@ -69,6 +83,31 @@ object WindowsIdentity {
         val discovered = discoverLanInterfaces()
         val physical = discovered.filter { it.score >= 100 }.map { it.ipv4 }
         return if (physical.isNotEmpty()) physical else discovered.map { it.ipv4 }
+    }
+
+    fun activeUsbAddresses(): List<Inet4Address> =
+        discoverLanInterfaces().filter { it.score >= 100 && it.isUsbNetwork }.map { it.ipv4 }
+
+    fun matchingAddressForPeer(peer: InetAddress): Inet4Address? {
+        val peerIpv4 = peer as? Inet4Address ?: return primaryLanIpv4()
+        return matchSubnetAddress(peerIpv4, discoverLanInterfaces()) ?: primaryLanIpv4()
+    }
+
+    internal fun matchSubnetAddress(peer: Inet4Address, candidates: List<LanInterface>): Inet4Address? {
+        val peerInt = ipv4ToInt(peer)
+        val eligible = candidates.filter { it.score >= 100 }.ifEmpty { candidates }
+        return eligible.firstOrNull { iface ->
+            val mask = if (iface.prefixLength >= 32) -1 else (-1 shl (32 - iface.prefixLength))
+            (ipv4ToInt(iface.ipv4) and mask) == (peerInt and mask)
+        }?.ipv4
+    }
+
+    private fun ipv4ToInt(addr: Inet4Address): Int {
+        val b = addr.address
+        return ((b[0].toInt() and 0xFF) shl 24) or
+            ((b[1].toInt() and 0xFF) shl 16) or
+            ((b[2].toInt() and 0xFF) shl 8) or
+            (b[3].toInt() and 0xFF)
     }
 
     fun primaryLanIpv4(): Inet4Address? = activeLanAddresses().firstOrNull()

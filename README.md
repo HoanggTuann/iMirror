@@ -20,22 +20,28 @@ no watermark, no time limit, no resolution cap, no subscription.
 ## Windows App (iOS / macOS → Windows)
 
 Download the prebuilt Windows x64 build from **[GitHub Releases](../../releases)**:
-- **`iMirror-1.0.0-Windows-x64-Setup.exe`** — Standard Windows installer (bundles Java runtime + native DLLs + FFmpeg, optionally configures Windows Defender Firewall for instant iPhone/iPad discovery).
-- **`iMirror-1.0.0-Windows-x64-Portable.zip`** — Extract and run `iMirror.exe` directly with zero installation.
+- **`iMirror-1.1.0-Windows-x64-Setup.exe`** — Standard Windows installer (bundles Java runtime + native DLLs + FFmpeg, optionally configures Windows Defender Firewall for instant iPhone/iPad discovery).
+- **`iMirror-1.1.0-Windows-x64-Portable.zip`** — Extract and run `iMirror.exe` directly with zero installation.
 
 ### Windows Features
 - **Zero watermark, zero ads, zero limits** — mirror at 1080p, 1440p, 4K UHD, or monitor native resolution.
+- **Wi-Fi AirPlay 2 + Wired USB Mirroring** (zero router / weak Wi-Fi friendly):
+  - **USB Personal Hotspot AirPlay**: plug iPhone/iPad via USB and turn on Personal Hotspot ("USB Only" if Wi-Fi is off). iMirror automatically hotplug-binds `Apple Mobile Device Ethernet` and streams directly over the USB cable with 0 MB mobile data usage.
+  - **Direct QuickTime USB (no hotspot required)**: with `libusb-win32` bound to your Apple USB device via [Zadig](https://zadig.akeo.ie/) (`Options -> List All Devices` -> select Apple device `VID 05AC` -> `libusb-win32`), iMirror captures raw QuickTime H.264 video + 48kHz stereo LPCM audio straight over USB.
 - **Full iOS & macOS support** — screen mirroring (portrait & landscape auto-fit), mirroring audio (AAC-ELD), audio-only AirPlay (AAC-LC / ALAC + album art & DACP controls), AirPlay Photos (`PUT /photo`), and AirPlay URL video streaming.
 - **Built-in mDNS + Unicast mDNS responder** — no Apple Bonjour installation required; works even across routers with multicast quirks.
 - **Shortcuts** — `F11` or double-click toggles fullscreen (`Esc` exits), `F12` toggles optional live FPS/debug HUD, `Space` play/pause via DACP.
 
 ### Build Windows from source
 
-Requires JDK 21, CMake 3.22+, and Visual Studio / MSVC x64:
+Requires JDK 21, CMake 3.22+, MSVC x64, plus [libusb-win32](https://github.com/mcuee/libusb-win32/releases) and [libusb](https://github.com/libusb/libusb/releases):
 
 ```powershell
-cmake -S app/src/main/cpp -B native-build -G "Visual Studio 17 2022" -A x64
-cmake --build native-build --config Release
+cmake -S app/src/main/cpp -B native-build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release `
+  -DIMIRROR_BUILD_USB_BRIDGE=ON `
+  -DLIBUSB0_INCLUDE_DIR="C:\deps\libusb0\include" -DLIBUSB0_LIBRARY="C:\deps\libusb0\lib\msvc_x64\libusb.lib" `
+  -DLIBUSB1_INCLUDE_DIR="C:\deps\libusb1\include\libusb-1.0" -DLIBUSB1_LIBRARY="C:\deps\libusb1\MS64\dll\libusb-1.0.lib"
+cmake --build native-build
 New-Item -ItemType Directory -Force -Path desktop/native/windows-x86_64
 Get-ChildItem -Path native-build -Recurse -Filter *.dll | Copy-Item -Destination desktop/native/windows-x86_64 -Force
 .\gradlew.bat :airplay-core:test :desktop:test :desktop:run
