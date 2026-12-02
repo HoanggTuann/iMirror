@@ -15,4 +15,14 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "iMirror"
-include(":app")
+include(":airplay-core")
+include(":desktop")
+
+// Include the Android :app module when an Android SDK is available (or requested explicitly).
+// This keeps Windows desktop builds and unit tests working without requiring Android Studio/SDK.
+val hasAndroidSdk = System.getenv("ANDROID_HOME") != null ||
+    System.getenv("ANDROID_SDK_ROOT") != null ||
+    file("local.properties").takeIf { it.exists() }?.readText()?.contains("sdk.dir") == true
+if (hasAndroidSdk || System.getProperty("includeAndroid")?.toBoolean() == true) {
+    include(":app")
+}

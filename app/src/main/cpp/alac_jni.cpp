@@ -10,13 +10,17 @@
 #include <jni.h>
 #include <cstdint>
 #include <cstring>
+#ifdef __ANDROID__
 #include <android/log.h>
+#define LOG_TAG "AlacJni"
+#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#else
+#include <cstdio>
+#define LOGE(fmt, ...) do { std::fprintf(stderr, "[AlacJni] " fmt "\n", ##__VA_ARGS__); } while (0)
+#endif
 
 #include "alac/ALACDecoder.h"
 #include "alac/ALACBitUtilities.h"
-
-#define LOG_TAG "AlacJni"
-#define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 extern "C" {
 

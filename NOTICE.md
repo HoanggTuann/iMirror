@@ -89,6 +89,15 @@ Retrieved via Gradle, not vendored into this repository:
 | Bouncy Castle (`bcprov-jdk18on`) | MIT-style Bouncy Castle License |
 | dd-plist | MIT |
 | Timber | Apache-2.0 |
+| JmDNS (`org.jmdns:jmdns`) | Apache-2.0 |
+| FlatLaf (`com.formdev:flatlaf`) | Apache-2.0 |
+| Bytedeco JavaCPP & FFmpeg (`org.bytedeco:ffmpeg`) | GPL-2.0+ / LGPL-2.1+ / Apache-2.0 |
+
+## 6. Windows Desktop Target
+
+Added in `HoanggTuann/iMirror`:
+- `:airplay-core`: extracted pure-JVM AirPlay 2 / RAOP protocol stack shared between Android (`:app`) and Windows (`:desktop`).
+- `:desktop`: native Windows x64 receiver UI (FlatLaf + Swing + Direct3D double-buffered video canvas, JmDNS + `UnicastMdnsResponder`, FFmpeg H.264 / AAC-ELD / AAC-LC / ALAC decoding, JavaSound PCM playback, `playfair.dll` + `alac.dll` via JNI).
 
 ---
 

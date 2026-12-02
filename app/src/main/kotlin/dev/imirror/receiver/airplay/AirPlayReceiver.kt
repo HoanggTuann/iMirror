@@ -6,6 +6,8 @@ import dev.imirror.receiver.airplay.handshake.AirPlayNtpClient
 import dev.imirror.receiver.airplay.handshake.AudioStreamServer
 import dev.imirror.receiver.airplay.handshake.BufferedAudioServer
 import dev.imirror.receiver.airplay.handshake.MirrorStreamServer
+import dev.imirror.receiver.airplay.handshake.PairingKeys
+import dev.imirror.receiver.airplay.handshake.PairingStore
 import dev.imirror.receiver.service.ProtocolState
 import dev.imirror.receiver.util.Logger
 import kotlinx.coroutines.CoroutineScope
@@ -94,8 +96,8 @@ class AirPlayReceiver(
     private val onPinChanged: (pin: String?) -> Unit = {}
 ) {
 
-    // Persistent store of paired controllers (for PIN access control / pair-verify).
-    private val pairingStore = dev.imirror.receiver.airplay.handshake.PairingStore(context)
+    private val pairingKeys = PairingKeys.get(SharedPreferencesKeyValueStore(context, "imirror_prefs"))
+    private val pairingStore = PairingStore(SharedPreferencesKeyValueStore(context, "imirror_pairings"))
 
     // SupervisorJob: child coroutine failures don't propagate to siblings.
     private val job = SupervisorJob()
@@ -211,11 +213,11 @@ class AirPlayReceiver(
 
     private fun startRtspHandler() {
         rtspHandler = RtspHandler(
-            context = context,
+            identityProvider = { androidDeviceIdentity(context) },
+            pairingKeys = pairingKeys,
             displayWidth = mirrorWidth,
             displayHeight = mirrorHeight,
             audioEnabled = audioEnabled,
-            videoSurfaceProvider = videoSurfaceProvider,
             onStreamingStarted = { session -> onStreamingStarted(session) },
             onStreamingStopped = { onStreamingStopped() },
             onPhotoReceived = { bytes, imageType -> onPhotoReceived(bytes, imageType) },
@@ -452,7 +454,15 @@ class AirPlayReceiver(
     private fun startMirrorStream(streamConnectionId: Long): Int {
         val aesKey = mirrorAesKey ?: run { Logger.e("mirror stream start before keys set"); return 0 }
         val ecdhSecret = mirrorEcdhSecret ?: return 0
-        return MirrorStreamServer(aesKey, ecdhSecret, streamConnectionId, videoSurfaceProvider, mirrorWidth, mirrorHeight)
+        return MirrorStreamServer(
+            aesKey = aesKey,
+            ecdhSecret = ecdhSecret,
+            streamConnectionId = streamConnectionId,
+            surfaceTokenProvider = { videoSurfaceProvider() },
+            decoderFactory = { token -> (token as? Surface)?.let { AndroidMirrorVideoDecoder(it) } },
+            width = mirrorWidth,
+            height = mirrorHeight
+        )
             .also { mirrorServer = it; it.start(scope); videoPlaying = true; emitNowPlaying() }
             .dataPort
             .also { Logger.i("Mirror data server started on port $it") }
@@ -463,7 +473,16 @@ class AirPlayReceiver(
         val aesKey = mirrorAesKey ?: run { Logger.e("audio start before keys set"); return 0 to 0 }
         val ecdhSecret = mirrorEcdhSecret ?: return 0 to 0
         val aesIv = mirrorAesIv ?: return 0 to 0
-        val server = AudioStreamServer(aesKey, ecdhSecret, aesIv, sampleRate, channels, codecType, framesPerPacket)
+        val server = AudioStreamServer(
+            aesKey = aesKey,
+            ecdhSecret = ecdhSecret,
+            aesIv = aesIv,
+            sampleRate = sampleRate,
+            channels = channels,
+            codecType = codecType,
+            framesPerPacket = framesPerPacket,
+            outputFactory = { AndroidMirrorAudioOutput() }
+        )
             .also { audioServer = it; it.start(scope) }
         audioPlaying = true
         emitNowPlaying()

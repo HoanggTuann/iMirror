@@ -5,14 +5,6 @@ import android.media.MediaPlayer
 import android.view.Surface
 import dev.imirror.receiver.util.Logger
 
-/** Snapshot of URL-video playback for `GET /playback-info`. */
-data class PlaybackInfo(
-    val durationSec: Double,
-    val positionSec: Double,
-    val rate: Double,        // 0.0 = paused, 1.0 = playing
-    val readyToPlay: Boolean,
-)
-
 /**
  * AirPlayVideoPlayer — plays an AirPlay "video URL" stream (the non-mirroring mode: a sender app
  * like Safari or a TV app says "AirPlay this video" and POSTs a URL via `/play`). We hand the URL to

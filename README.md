@@ -2,18 +2,44 @@
 
 <img src="docs/hero.png" alt="iMirror — free AirPlay receiver for Android TV to mirror iPhone, iPad and MacBook screens" width="100%">
 
-# iMirror — AirPlay Screen Mirroring for Android TV
+# iMirror — AirPlay Screen Mirroring for Windows & Android TV
 
-**Mirror your iPhone, iPad, or MacBook to any Android TV.** No Apple TV, no ads,
-no watermark, no subscription.
+**Mirror your iPhone, iPad, or MacBook to Windows 10/11 or Android TV.** No Apple TV, no ads,
+no watermark, no time limit, no resolution cap, no subscription.
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Android%20TV%20%7C%20Google%20TV%20%7C%20Fire%20TV-3ddc84)](#supported-devices)
-[![Android](https://img.shields.io/badge/Android-7.1%2B%20(API%2025)-3ddc84)](#supported-devices)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20%7C%20Android%20TV-3ddc84)](#supported-devices)
+[![Download Windows](https://img.shields.io/badge/download-Windows%20Setup%20%2F%20Portable-0a84ff)](../../releases)
 [![Download APK](https://img.shields.io/badge/download-APK-5ac8fa)](apk/)
 [![Free](https://img.shields.io/badge/price-free%20forever-brightgreen)](#no-ads-no-subscription-no-catch)
 
 </div>
+
+---
+
+## Windows App (iOS / macOS → Windows)
+
+Download the prebuilt Windows x64 build from **[GitHub Releases](../../releases)**:
+- **`iMirror-1.0.0-Windows-x64-Setup.exe`** — Standard Windows installer (bundles Java runtime + native DLLs + FFmpeg, optionally configures Windows Defender Firewall for instant iPhone/iPad discovery).
+- **`iMirror-1.0.0-Windows-x64-Portable.zip`** — Extract and run `iMirror.exe` directly with zero installation.
+
+### Windows Features
+- **Zero watermark, zero ads, zero limits** — mirror at 1080p, 1440p, 4K UHD, or monitor native resolution.
+- **Full iOS & macOS support** — screen mirroring (portrait & landscape auto-fit), mirroring audio (AAC-ELD), audio-only AirPlay (AAC-LC / ALAC + album art & DACP controls), AirPlay Photos (`PUT /photo`), and AirPlay URL video streaming.
+- **Built-in mDNS + Unicast mDNS responder** — no Apple Bonjour installation required; works even across routers with multicast quirks.
+- **Shortcuts** — `F11` or double-click toggles fullscreen (`Esc` exits), `F12` toggles optional live FPS/debug HUD, `Space` play/pause via DACP.
+
+### Build Windows from source
+
+Requires JDK 21, CMake 3.22+, and Visual Studio / MSVC x64:
+
+```powershell
+cmake -S app/src/main/cpp -B native-build -G "Visual Studio 17 2022" -A x64
+cmake --build native-build --config Release
+New-Item -ItemType Directory -Force -Path desktop/native/windows-x86_64
+Get-ChildItem -Path native-build -Recurse -Filter *.dll | Copy-Item -Destination desktop/native/windows-x86_64 -Force
+.\gradlew.bat :airplay-core:test :desktop:test :desktop:run
+```
 
 ---
 

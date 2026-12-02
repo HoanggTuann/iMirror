@@ -17,6 +17,12 @@ leanback = "1.2.0"                     # TV navigation, focus management, on-scr
 # Kotlin Coroutines — for all async I/O (network, media)
 coroutines = "1.8.1"
 
+# Desktop / Windows UI & mDNS & Media
+jmdns = "3.6.5"
+flatlaf = "3.6.1"
+ffmpeg = "7.1.1-1.5.12"
+javacpp = "1.5.12"
+
 # DataStore — typed key-value persistence replacing SharedPreferences
 datastore = "1.1.1"
 
@@ -50,8 +56,16 @@ androidx-leanback = { group = "androidx.leanback", name = "leanback", version.re
 androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastore" }
 
 # Kotlin Coroutines
+kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "coroutines" }
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-swing = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-swing", version.ref = "coroutines" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutines" }
+
+# Desktop mDNS, UI, and Media
+jmdns = { group = "org.jmdns", name = "jmdns", version.ref = "jmdns" }
+flatlaf = { group = "com.formdev", name = "flatlaf", version.ref = "flatlaf" }
+bytedeco-ffmpeg = { group = "org.bytedeco", name = "ffmpeg", version.ref = "ffmpeg" }
+bytedeco-javacpp = { group = "org.bytedeco", name = "javacpp", version.ref = "javacpp" }
 
 # Logging
 timber = { group = "com.jakewharton.timber", name = "timber", version.ref = "timber" }

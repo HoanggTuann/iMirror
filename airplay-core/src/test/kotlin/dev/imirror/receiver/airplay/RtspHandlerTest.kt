@@ -6,6 +6,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import dev.imirror.receiver.airplay.handshake.DeviceIdentity
+import dev.imirror.receiver.airplay.handshake.PairingKeys
 import dev.imirror.receiver.airplay.handshake.PlistCodec
 
 /**
@@ -389,8 +391,14 @@ class TestableRtspHandler(
     onMirrorAudioStop: () -> Unit = {},
     onMirrorVideoStop: () -> Unit = {}
 ) : RtspHandler(
-    context = io.mockk.mockk(relaxed = true),
-    videoSurfaceProvider = { null },
+    identityProvider = {
+        DeviceIdentity(
+            deviceName = "Test-iMirror",
+            macAddress = "aa:bb:cc:dd:ee:ff",
+            persistentUuid = "00000000-0000-0000-0000-000000000001"
+        )
+    },
+    pairingKeys = PairingKeys.create(ByteArray(32) { 1 }),
     onStreamingStarted = onStreamingStarted,
     onStreamingStopped = onStreamingStopped,
     onPhotoReceived = onPhotoReceived,

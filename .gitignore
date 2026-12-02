@@ -42,6 +42,9 @@ local.defaults.properties
 
 # Generated files
 app/src/main/assets/
+native-build/
+release/
+desktop/native/
 
 # macOS
 .DS_Store

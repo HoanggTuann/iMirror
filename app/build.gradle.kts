@@ -178,6 +178,8 @@ android {
 }
 
 dependencies {
+    implementation(project(":airplay-core"))
+
     // AndroidX UI (View-based, for maximum TV compatibility)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.constraintlayout)

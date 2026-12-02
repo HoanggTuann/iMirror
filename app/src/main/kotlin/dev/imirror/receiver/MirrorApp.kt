@@ -1,6 +1,7 @@
 package dev.imirror.receiver
 
 import android.app.Application
+import dev.imirror.receiver.util.Logger
 import timber.log.Timber
 
 /**
@@ -38,6 +39,15 @@ class MirrorApp : Application() {
         if (BuildConfig.DEBUG) {
             // Debug tree: logs everything, shows file names and line numbers
             Timber.plant(Timber.DebugTree())
+        }
+        Logger.sink = Logger.LogSink { level, message, throwable ->
+            when (level) {
+                Logger.Level.VERBOSE -> Timber.v(throwable, message)
+                Logger.Level.DEBUG   -> Timber.d(throwable, message)
+                Logger.Level.INFO    -> Timber.i(throwable, message)
+                Logger.Level.WARN    -> Timber.w(throwable, message)
+                Logger.Level.ERROR   -> Timber.e(throwable, message)
+            }
         }
         // In release builds, we deliberately plant no tree to avoid
         // exposing debug information. Critical errors use android.util.Log directly.

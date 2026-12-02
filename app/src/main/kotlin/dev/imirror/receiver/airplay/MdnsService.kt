@@ -178,13 +178,11 @@ class MdnsService(
             port = AIRPLAY_PORT
 
             // Core identity TXT records
-            setAttribute("deviceid", NetworkUtils.getMacAddress())
-            setAttribute("features", AIRPLAY_FEATURES)
-            setAttribute("model", AIRPLAY_MODEL)
-            setAttribute("srcvers", AIRPLAY_SERVER_VERSION)
-            setAttribute("vv", "2")                             // AirPlay protocol version 2
-            setAttribute("pi", NetworkUtils.getPersistentUuid(context))
-            setAttribute("flags", "0x4")                        // Screen-mirroring receiver
+            val mac = NetworkUtils.getMacAddress()
+            val uuid = NetworkUtils.getPersistentUuid(context)
+            MdnsConfig.airPlayTxtRecords(mac, uuid).forEach { (k, v) ->
+                setAttribute(k, v)
+            }
         }
 
         airPlayListener = createRegistrationListener(
@@ -216,22 +214,14 @@ class MdnsService(
      * @param displayName The device name portion of the RAOP service name.
      */
     private fun registerRaopService(displayName: String) {
-        val macHex = NetworkUtils.getMacAddress().replace(":", "").uppercase()
-
         val serviceInfo = NsdServiceInfo().apply {
-            serviceName = "$macHex@$displayName"  // required RAOP format
+            serviceName = MdnsConfig.raopServiceName(NetworkUtils.getMacAddress(), displayName)
             serviceType = SERVICE_TYPE_RAOP
             port = AIRPLAY_PORT
 
-            setAttribute("cn", "0,1,2,3")        // Cipher numbers (encryption types)
-            setAttribute("da", "true")             // Digest authentication capable
-            setAttribute("et", "0,3,5")            // Encryption types supported
-            setAttribute("md", "0,1,2")            // Metadata types supported
-            setAttribute("sv", "false")            // Software volume control
-            setAttribute("tp", "UDP")              // Transport for audio RTP
-            setAttribute("vn", "65537")            // Version number (required)
-            setAttribute("vs", AIRPLAY_SERVER_VERSION)
-            setAttribute("am", AIRPLAY_MODEL)
+            MdnsConfig.raopTxtRecords().forEach { (k, v) ->
+                setAttribute(k, v)
+            }
         }
 
         raopListener = createRegistrationListener(
@@ -312,25 +302,11 @@ class MdnsService(
     }
 
     companion object {
-        /** Standard mDNS service type for AirPlay receivers. */
-        private const val SERVICE_TYPE_AIRPLAY = "_airplay._tcp"
-
-        /** Standard mDNS service type for RAOP (audio). Required alongside AirPlay. */
-        private const val SERVICE_TYPE_RAOP = "_raop._tcp"
-
-        /** AirPlay RTSP port — [RtspHandler] must listen on this port. */
-        const val AIRPLAY_PORT = 7000
-
-        /**
-         * AirPlay feature bitmask: advertise screen mirroring, video, and audio support.
-         * See TECHNICAL_SPEC.md §8 for the full bit-level breakdown.
-         */
-        private const val AIRPLAY_FEATURES = "0x5A7FFFF7,0x1E"
-
-        /** Pretend to be an Apple TV so macOS uses the screen mirroring protocol. */
-        private const val AIRPLAY_MODEL = "AppleTV5,3"
-
-        /** AirPlay server version — matches a real Apple TV for maximum compatibility. */
-        private const val AIRPLAY_SERVER_VERSION = "220.68"
+        private const val SERVICE_TYPE_AIRPLAY = MdnsConfig.SERVICE_TYPE_AIRPLAY
+        private const val SERVICE_TYPE_RAOP = MdnsConfig.SERVICE_TYPE_RAOP
+        const val AIRPLAY_PORT = MdnsConfig.AIRPLAY_PORT
+        private const val AIRPLAY_FEATURES = MdnsConfig.AIRPLAY_FEATURES_STR
+        private const val AIRPLAY_MODEL = MdnsConfig.AIRPLAY_MODEL
+        private const val AIRPLAY_SERVER_VERSION = MdnsConfig.AIRPLAY_SERVER_VERSION
     }
 }
