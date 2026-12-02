@@ -85,7 +85,8 @@ class NowPlayingScreen @JvmOverloads constructor(
 
     /** Updates the card to reflect [info]. Falls back to a placeholder glyph when no artwork. */
     fun update(info: NowPlayingInfo) {
-        val bitmap = info.artwork?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
+        val artBytes = info.artwork
+        val bitmap = artBytes?.let { runCatching { BitmapFactory.decodeByteArray(it, 0, it.size) }.getOrNull() }
         if (bitmap != null) {
             artwork.scaleType = ImageView.ScaleType.CENTER_CROP
             artwork.setImageBitmap(bitmap)
@@ -95,8 +96,8 @@ class NowPlayingScreen @JvmOverloads constructor(
             artwork.scaleType = ImageView.ScaleType.CENTER_INSIDE
             artwork.setImageResource(R.drawable.ic_airplay)
             artwork.setColorFilter(color(R.color.text_secondary))
-            if (bitmap == null && info.artwork != null) {
-                Logger.w("NowPlayingScreen: artwork bytes (${info.artwork.size}B) failed to decode")
+            if (artBytes != null) {
+                Logger.w("NowPlayingScreen: artwork bytes (${artBytes.size}B) failed to decode")
             }
         }
 
