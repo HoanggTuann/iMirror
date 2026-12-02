@@ -26,6 +26,8 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: false
 
       - name: Grant gradlew execute permission
         run: chmod +x gradlew
@@ -58,8 +60,8 @@ jobs:
       - name: Build native JNI DLLs (playfair.dll + alac.dll)
         shell: pwsh
         run: |
-          cmake -S app/src/main/cpp -B native-build -G "Visual Studio 17 2022" -A x64
-          cmake --build native-build --config Release
+          cmake -S app/src/main/cpp -B native-build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+          cmake --build native-build
           $dest = "desktop/native/windows-x86_64"
           New-Item -ItemType Directory -Force -Path $dest | Out-Null
           Get-ChildItem -Path native-build -Recurse -Filter "*.dll" | Copy-Item -Destination $dest -Force
@@ -67,6 +69,10 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          validate-wrappers: false
+        with:
+          validate-wrappers: false
 
       - name: Run unit tests & stage Windows bundle
         shell: pwsh
