@@ -3,6 +3,9 @@
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <jni.h>
 #include <windows.h>
 #ifdef interface
@@ -621,7 +624,8 @@ Java_dev_imirror_desktop_usb_NativeUsbBridge_nativeReadFramePacket(
         return nullptr;
     }
 
-    rc = ensureBufferedBytes(session, totalLen, std::max(timeoutMs, 2000), false);
+    int payloadTimeout = (timeoutMs > 2000) ? timeoutMs : 2000;
+    rc = ensureBufferedBytes(session, totalLen, payloadTimeout, false);
     if (rc <= 0) {
         setStatus(-2);
         return nullptr;
