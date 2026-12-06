@@ -67,21 +67,24 @@ class UsbSetupDialog(
                 """
                 Two ways to mirror your iPhone/iPad screen + audio to Windows over a USB cable (bypassing slow Wi-Fi):
 
-                OPTION 1 — USB Personal Hotspot AirPlay (Easiest · Uses Apple Official Driver)
-                  1. Plug in your iPhone/iPad via USB and tap "Trust This Computer".
-                  2. Open iPhone Settings -> Personal Hotspot and turn ON "Allow Others to Join" (choose "USB Only" if asked).
-                  3. iMirror automatically binds the Apple Mobile Device Ethernet USB link (0 MB mobile data used for local mirroring).
-                  4. Swipe down Control Centre -> Screen Mirroring -> select this PC.
+                OPTION 1 — USB Personal Hotspot AirPlay (Uses Official Apple Driver — No Zadig)
+                  • Works using Apple's own "Apple Mobile Device Ethernet" USB network driver.
+                  • (If Windows only shows MTP/WINUSB when plugged in, install "Apple Devices" free from Microsoft Store first so Windows gets Apple's USB Ethernet driver.)
+                  1. Plug in iPhone/iPad via USB and tap "Trust This Computer".
+                  2. Open iPhone Settings -> Personal Hotspot -> turn ON "Allow Others to Join" ("USB Only" if prompted; AirPlay runs locally over the USB cable using 0 cellular data).
+                  3. Swipe down Control Centre -> Screen Mirroring -> select this PC.
 
-                OPTION 2 — Direct QuickTime USB Stream (Zero Hotspot · Clean 9:41 Status Bar)
-                  • Windows binds Apple's default usbaapl64 driver which blocks raw QuickTime configuration switching.
-                  • To use Direct QuickTime USB:
+                OPTION 2 — Direct QuickTime USB Stream (No Hotspot · Clean 9:41 Status Bar)
+                  • Why Apple's default USB driver (usbaapl64 / WINUSB) cannot do this directly:
+                    QuickTime USB requires switching the iPhone to a hidden Configuration #5 (subclass 0x2A), which Microsoft WINUSB / Apple drivers reject on Windows.
+                  • To enable Direct QuickTime USB:
                     1. Download Zadig (https://zadig.akeo.ie) and run it as Administrator.
                     2. Menu: Options -> Check "List All Devices".
-                    3. Select "Apple Mobile Device USB Device" / "Apple iPhone" (VID 05AC).
-                    4. Choose "libusb-win32" as target driver and click "Replace Driver".
-                    5. Click "Retry Direct USB" below — video + 48kHz audio start automatically when plugged in.
-                  • (To restore iTunes sync later: Device Manager -> Update Driver -> Apple Mobile Device USB Driver.)
+                    3. Select the PARENT device: "Apple Mobile Device USB Composite Device" (VID 05AC, WITHOUT "MI_00" or "MI_01").
+                       (Do NOT pick MI_01 "Apple Mobile Device USB Device" — only the Composite parent can switch USB configurations.)
+                    4. Choose "libusb-win32" in the target driver box and click "Replace Driver".
+                    5. Click "Retry Direct USB" below — video + 48kHz PCM audio start automatically over USB.
+                  • (To restore normal Windows/iTunes mode later: Device Manager -> right-click device -> Update Driver -> "USB Composite Device".)
                 """.trimIndent()
             ).apply {
                 isEditable = false

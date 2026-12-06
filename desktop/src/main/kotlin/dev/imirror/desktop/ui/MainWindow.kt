@@ -64,7 +64,9 @@ class MainWindow(
         onRestart = {
             Thread { receiver.applySettingsAndRestart(receiver.currentSettings()) }.start()
         },
-        onFirewallHelp = { FirewallHelper.showAndConfigure(this) },
+        onFirewallHelp = {
+            FirewallHelper.showAndConfigure(this) { checkFirewallStatusAsync() }
+        },
         onOpenLogs = { LogsDialog(this).isVisible = true },
         onToggleFullscreen = { toggleFullscreen() }
     )
@@ -83,10 +85,21 @@ class MainWindow(
             initialStatus = receiver.refreshUsbStatus(),
             onRefresh = { receiver.refreshUsbStatus() },
             onConnectDirectUsb = { receiver.connectUsbNow() },
-            onFirewallHelp = { FirewallHelper.showAndConfigure(this) },
+            onFirewallHelp = {
+            FirewallHelper.showAndConfigure(this) { checkFirewallStatusAsync() }
+        },
         )
         usbSetupDialog = dlg
         dlg.isVisible = true
+    }
+
+    private fun checkFirewallStatusAsync() {
+        uiScope.launch(Dispatchers.IO) {
+            val missing = FirewallHelper.isFirewallRuleMissing()
+            launch(Dispatchers.Swing) {
+                waitingPanel.setFirewallWarning(missing)
+            }
+        }
     }
 
     private val nowPlayingPanel = NowPlayingPanel(
@@ -110,6 +123,7 @@ class MainWindow(
 
         installShortcuts()
         setupTrayIcon()
+        checkFirewallStatusAsync()
 
         addWindowListener(object : WindowAdapter() {
             override fun windowClosing(e: WindowEvent) {

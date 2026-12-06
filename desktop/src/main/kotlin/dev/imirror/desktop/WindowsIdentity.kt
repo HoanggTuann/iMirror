@@ -53,29 +53,45 @@ object WindowsIdentity {
                 ?: return@mapNotNull null
 
             val displayLower = (nif.displayName + " " + nif.name).lowercase()
-            val isVirtualName = VIRTUAL_TOKENS.any { it in displayLower }
-            val usbNet = isUsbTetheringAdapter(displayLower, ipv4.hostAddress)
             val prefixLen = nif.interfaceAddresses.firstOrNull { it.address == ipv4 }
                 ?.networkPrefixLength?.toInt()?.coerceIn(1, 32) ?: 24
             val mac = runCatching { nif.hardwareAddress }
                 .getOrNull()
                 ?.takeIf { it.size == 6 }
                 ?.joinToString(":") { "%02x".format(it) }
-
-            var score = 0
-            if (!isVirtualName) score += 100
-            if (ipv4.isSiteLocalAddress) score += 50
-            if (mac != null) score += 20
-            if (usbNet) score += 25
-            if ("wi-fi" in displayLower || "wifi" in displayLower || "wireless" in displayLower || "wlan" in displayLower) score += 15
-            if ("ethernet" in displayLower || "realtek" in displayLower || "intel" in displayLower) score += 10
-            if (nif.supportsMulticast()) score += 10
+            val (score, usbNet) = scoreInterface(
+                displayLower = displayLower,
+                ipv4 = ipv4,
+                hasMac = mac != null,
+                supportsMulticast = nif.supportsMulticast()
+            )
 
             LanInterface(nif, ipv4, mac, score, isUsbNetwork = usbNet, prefixLength = prefixLen)
         }.sortedByDescending { it.score }
     } catch (e: Exception) {
         Logger.w("Failed enumerating network interfaces: ${e.message}")
         emptyList()
+    }
+
+    internal fun scoreInterface(
+        displayLower: String,
+        ipv4: Inet4Address,
+        hasMac: Boolean,
+        supportsMulticast: Boolean,
+    ): Pair<Int, Boolean> {
+        val isVirtualName = VIRTUAL_TOKENS.any { it in displayLower }
+        val usbNet = isUsbTetheringAdapter(displayLower, ipv4.hostAddress)
+        val isVirtualDirect = "wi-fi direct virtual adapter" in displayLower || "hosted network" in displayLower
+        var score = 0
+        if (!isVirtualName) score += 100
+        if (ipv4.isSiteLocalAddress) score += 50
+        if (hasMac) score += 20
+        if (usbNet) score += 25
+        if (!isVirtualDirect && ("wi-fi" in displayLower || "wifi" in displayLower || "wireless" in displayLower || "wlan" in displayLower)) score += 15
+        if (isVirtualDirect) score += 5
+        if ("ethernet" in displayLower || "realtek" in displayLower || "intel" in displayLower) score += 10
+        if (supportsMulticast) score += 10
+        return score to usbNet
     }
 
     /** Returns non-virtual LAN IPv4 addresses (falls back to any site-local IPv4 if all filtered). */

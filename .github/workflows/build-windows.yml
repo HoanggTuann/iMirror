@@ -131,7 +131,7 @@ jobs:
           jpackage `
             --type app-image `
             --name "iMirror" `
-            --app-version "1.1.0" `
+            --app-version "1.1.1" `
             --vendor "iMirror Open Source" `
             --description "Free open-source AirPlay 2 & USB screen receiver for Windows (no watermark, no ads, no limits)" `
             --input desktop/build/jpackage-input `
@@ -145,7 +145,7 @@ jobs:
             --java-options '-Xmx1024m' `
             --dest $jpackageOut
           New-Item -ItemType Directory -Force -Path release | Out-Null
-          Compress-Archive -Path "$jpackageOut/iMirror" -DestinationPath "release/iMirror-1.1.0-Windows-x64-Portable.zip" -Force
+          Compress-Archive -Path "$jpackageOut/iMirror" -DestinationPath "release/iMirror-1.1.1-Windows-x64-Portable.zip" -Force
 
       - name: Build Windows Installer (.exe) with Inno Setup
         shell: pwsh
@@ -154,7 +154,7 @@ jobs:
           if (!(Test-Path $iscc)) {
             choco install innosetup -y --no-progress
           }
-          & $iscc "/DAppVersion=1.1.0" "packaging\windows\iMirror.iss"
+          & $iscc "/DAppVersion=1.1.1" "packaging\windows\iMirror.iss"
           Get-ChildItem release
 
       - name: Upload Windows build artifacts
@@ -162,8 +162,8 @@ jobs:
         with:
           name: iMirror-Windows-x64
           path: |
-            release/iMirror-1.1.0-Windows-x64-Setup.exe
-            release/iMirror-1.1.0-Windows-x64-Portable.zip
+            release/iMirror-1.1.1-Windows-x64-Setup.exe
+            release/iMirror-1.1.1-Windows-x64-Portable.zip
 
       - name: Publish Windows GitHub Release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
@@ -171,25 +171,26 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
-          $tag = "v1.1.0-windows"
+          $tag = "v1.1.1-windows"
           $notes = @"
-          iMirror for Windows (x64) 1.1.0 — Free open-source AirPlay 2 & Wired USB iOS screen mirroring receiver for Windows 10/11.
+          iMirror for Windows (x64) 1.1.1 — Free open-source AirPlay 2 & Wired USB iOS screen mirroring receiver for Windows 10/11.
 
+          - Auto-detects missing Windows Defender Firewall rules and defaults Setup to elevated mode so iOS discovery + TCP 7000 connect cleanly out of the box
           - Mirror iPhone, iPad, or Mac screen to Windows via Wi-Fi AirPlay 2 OR Wired USB cable
           - **Wired USB mode**:
             - USB Personal Hotspot (`Apple Mobile Device Ethernet`) auto-detected with hotplug mDNS
-            - Direct QuickTime USB AV capture (`H.264` + `48kHz PCM`) via `libusb-win32` — works even without Wi-Fi or Hotspot
+            - Direct QuickTime USB AV capture (`H.264` + `48kHz PCM`) via `libusb-win32` on `Apple Mobile Device USB Composite Device` — works even without Wi-Fi or Hotspot
           - Full audio support (AAC-ELD, AAC-LC, ALAC, USB LPCM) + AirPlay Photos & URL Video
           - No watermark, no ads, no time limit, no resolution cap
           - Downloads:
-            - **iMirror-1.1.0-Windows-x64-Setup.exe** — Windows installer (includes optional Windows Firewall rule)
-            - **iMirror-1.1.0-Windows-x64-Portable.zip** — Portable app (extract and run iMirror.exe, no Java required)
+            - **iMirror-1.1.1-Windows-x64-Setup.exe** — Windows installer (includes automatic Windows Firewall rule)
+            - **iMirror-1.1.1-Windows-x64-Portable.zip** — Portable app (extract and run iMirror.exe, no Java required)
           "@
           $ErrorActionPreference = 'Continue'
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $tag "release/iMirror-1.1.0-Windows-x64-Setup.exe" "release/iMirror-1.1.0-Windows-x64-Portable.zip" --clobber
+            gh release upload $tag "release/iMirror-1.1.1-Windows-x64-Setup.exe" "release/iMirror-1.1.1-Windows-x64-Portable.zip" --clobber
           } else {
-            gh release create $tag "release/iMirror-1.1.0-Windows-x64-Setup.exe" "release/iMirror-1.1.0-Windows-x64-Portable.zip" --title "iMirror for Windows 1.1.0 (Wi-Fi + USB)" --notes $notes
+            gh release create $tag "release/iMirror-1.1.1-Windows-x64-Setup.exe" "release/iMirror-1.1.1-Windows-x64-Portable.zip" --title "iMirror for Windows 1.1.1" --notes $notes
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

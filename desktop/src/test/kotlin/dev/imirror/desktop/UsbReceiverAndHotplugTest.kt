@@ -52,6 +52,20 @@ class UsbReceiverAndHotplugTest {
 
         assertEquals(usbIp, WindowsIdentity.matchSubnetAddress(phoneOnUsb, candidates))
         assertEquals(wifiIp, WindowsIdentity.matchSubnetAddress(phoneOnWifi, candidates))
+
+        val (physScore, _) = WindowsIdentity.scoreInterface(
+            "intel(r) dual band wireless-ac 8260 wi-fi",
+            wifiIp,
+            hasMac = true,
+            supportsMulticast = true
+        )
+        val (hotspotScore, _) = WindowsIdentity.scoreInterface(
+            "microsoft wi-fi direct virtual adapter #2",
+            InetAddress.getByName("192.168.137.1") as Inet4Address,
+            hasMac = true,
+            supportsMulticast = true
+        )
+        assertTrue("Physical Wi-Fi ($physScore) should rank above Wi-Fi Direct virtual adapter ($hotspotScore)", physScore > hotspotScore)
     }
 
     @Test

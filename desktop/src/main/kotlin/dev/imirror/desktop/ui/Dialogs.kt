@@ -16,7 +16,9 @@ import java.awt.Insets
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
+import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import javax.swing.BorderFactory
 import javax.swing.Box
 import javax.swing.BoxLayout
@@ -217,17 +219,56 @@ class LogsDialog(owner: Frame) : JDialog(owner, "iMirror Logs", false) {
 }
 
 object FirewallHelper {
-    fun showAndConfigure(owner: Frame) {
+    fun currentExecutablePath(): String {
+        val cmd = ProcessHandle.current().info().command().orElse(null)
+        if (!cmd.isNullOrBlank() && File(cmd).exists()) return cmd
+        return File(System.getProperty("java.home"), "bin\\javaw.exe").absolutePath
+    }
+
+    /**
+     * Checks whether Windows Defender Firewall is active without an inbound allow rule for the
+     * running executable (`iMirror.exe` or `javaw.exe`). Non-elevated, safe to call on IO thread.
+     */
+    fun isFirewallRuleMissing(): Boolean {
+        val os = System.getProperty("os.name").orEmpty()
+        if (!os.contains("Windows", ignoreCase = true)) return false
         val exePath = currentExecutablePath()
-        val msg = """
-            If your iPhone or iPad does not see this PC or fails to connect:
-            1. Make sure your Wi-Fi network profile in Windows is set to "Private" (not Public).
-            2. Windows Defender Firewall must allow inbound TCP port 7000 and UDP ports 5353, 6001, 6002 (or allow this app executable).
+        return runCatching {
+            val escaped = exePath.replace("'", "''")
+            val script = """
+                ${'$'}anyEnabled = @(Get-NetFirewallProfile -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.Enabled -eq ${'$'}true }).Count -gt 0
+                if (-not ${'$'}anyEnabled) { 'OK'; exit 0 }
+                ${'$'}apps = Get-NetFirewallApplicationFilter -ErrorAction SilentlyContinue | Where-Object { ${'$'}_.Program -ieq '$escaped' }
+                ${'$'}allowed = ${'$'}apps | Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object {
+                    ${'$'}_.Enabled -eq 'True' -and ${'$'}_.Direction -eq 'Inbound' -and ${'$'}_.Action -eq 'Allow'
+                }
+                if (${'$'}allowed) { 'OK' } else { 'MISSING' }
+            """.trimIndent()
+            val b64 = Base64.getEncoder().encodeToString(script.toByteArray(Charsets.UTF_16LE))
+            val p = ProcessBuilder("powershell.exe", "-NoProfile", "-EncodedCommand", b64)
+                .redirectErrorStream(true)
+                .start()
+            val out = p.inputStream.bufferedReader().readText().trim()
+            p.waitFor(5, TimeUnit.SECONDS)
+            out.contains("MISSING")
+        }.getOrDefault(false)
+    }
+
+    fun showAndConfigure(owner: Frame, onRuleUpdated: () -> Unit = {}) {
+        val exePath = currentExecutablePath()
+        val missing = isFirewallRuleMissing()
+        val statusLine = if (missing) {
+            "STATUS: NO inbound Windows Firewall rule found for iMirror — iPhone/iPad can see this PC name via mDNS, but TCP port 7000 connection will fail until allowed!\n\n"
+        } else {
+            "STATUS: Inbound Windows Firewall allow rule appears present for this program.\n\n"
+        }
+        val msg = statusLine + """
+            Checklist if iPhone/iPad sees this PC name but fails to connect:
+            1. Click "Add Firewall Rule (UAC)" below to allow this executable on all profiles (Private & Public / Hotspot).
+            2. If you enabled "Require 4-digit PIN" in Settings, try turning PIN OFF while testing first.
 
             Program path:
             $exePath
-
-            Click "Add Firewall Rule (UAC)" to automatically allow this program through Windows Defender Firewall.
         """.trimIndent()
 
         val choices = arrayOf("Add Firewall Rule (UAC)", "Close")
@@ -236,7 +277,7 @@ object FirewallHelper {
             msg,
             "Windows Firewall Check",
             JOptionPane.YES_NO_OPTION,
-            JOptionPane.INFORMATION_MESSAGE,
+            if (missing) JOptionPane.WARNING_MESSAGE else JOptionPane.INFORMATION_MESSAGE,
             null,
             choices,
             choices[0]
@@ -244,10 +285,11 @@ object FirewallHelper {
         if (selected == 0) {
             Thread {
                 val ok = addFirewallRulesElevated(exePath)
+                onRuleUpdated()
                 SwingUtilities.invokeLater {
                     JOptionPane.showMessageDialog(
                         owner,
-                        if (ok) "Windows Firewall rule added for iMirror!"
+                        if (ok) "Windows Firewall rule added for iMirror!\nTry Screen Mirroring on your iPhone/iPad now."
                         else "Could not add firewall rule automatically (UAC cancelled or failed).",
                         "Windows Firewall",
                         if (ok) JOptionPane.INFORMATION_MESSAGE else JOptionPane.WARNING_MESSAGE
@@ -257,23 +299,17 @@ object FirewallHelper {
         }
     }
 
-    private fun currentExecutablePath(): String {
-        val cmd = ProcessHandle.current().info().command().orElse(null)
-        if (!cmd.isNullOrBlank() && File(cmd).exists()) return cmd
-        return File(System.getProperty("java.home"), "bin\\javaw.exe").absolutePath
-    }
-
     private fun addFirewallRulesElevated(programPath: String): Boolean = runCatching {
         val escaped = programPath.replace("'", "''")
-        val netshScript =
-            "netsh advfirewall firewall delete rule name='iMirror AirPlay Receiver' 2>NUL 1>NUL; " +
-            "netsh advfirewall firewall add rule name='iMirror AirPlay Receiver' dir=in action=allow program='$escaped' enable=yes profile=any"
-        val pb = ProcessBuilder(
-            "powershell.exe",
-            "-NoProfile",
-            "-Command",
-            "Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -ArgumentList '-NoProfile -ExecutionPolicy Bypass -Command \"$netshScript\"'"
-        )
-        pb.start().waitFor() == 0
+        val innerScript = """
+            Remove-NetFirewallRule -DisplayName 'iMirror AirPlay Receiver' -ErrorAction SilentlyContinue
+            New-NetFirewallRule -DisplayName 'iMirror AirPlay Receiver' -Direction Inbound -Action Allow -Program '$escaped' -Profile Any -Enabled True | Out-Null
+        """.trimIndent()
+        val innerB64 = Base64.getEncoder().encodeToString(innerScript.toByteArray(Charsets.UTF_16LE))
+        val outerScript = "\$p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','$innerB64'; exit \$p.ExitCode"
+        val outerB64 = Base64.getEncoder().encodeToString(outerScript.toByteArray(Charsets.UTF_16LE))
+        val pb = ProcessBuilder("powershell.exe", "-NoProfile", "-EncodedCommand", outerB64)
+        val proc = pb.start()
+        proc.waitFor(30, TimeUnit.SECONDS) && proc.exitValue() == 0
     }.getOrDefault(false)
 }

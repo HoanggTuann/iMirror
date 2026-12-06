@@ -69,6 +69,15 @@ class WaitingPanel(
         foreground = Color(0x9CA3AF)
     }
 
+    private val firewallBanner = JLabel("⚠ Windows Firewall is blocking incoming connections — click Allow Firewall below").apply {
+        font = Font("Segoe UI", Font.BOLD, 12)
+        foreground = Color(0xFF9F0A)
+        alignmentX = Component.CENTER_ALIGNMENT
+        isVisible = false
+    }
+
+    private lateinit var firewallButton: JButton
+
     private val step3Body = JLabel("Tap Screen Mirroring and select this PC").apply {
         font = Font("Segoe UI", Font.PLAIN, 13)
         foreground = Color(0xD1D5DB)
@@ -135,6 +144,8 @@ class WaitingPanel(
             add(networkLabel)
             add(Box.createVerticalStrut(8))
             add(usbRow)
+            add(Box.createVerticalStrut(6))
+            add(firewallBanner)
         }
 
         val stepsRow = JPanel(GridLayout(1, 3, 14, 0)).apply {
@@ -158,7 +169,8 @@ class WaitingPanel(
             add(actionButton("Settings", primary = true) { onOpenSettings() })
             add(actionButton("USB Setup") { onUsbHelp() })
             add(actionButton("Restart Receiver") { onRestart() })
-            add(actionButton("Firewall Check") { onFirewallHelp() })
+            firewallButton = actionButton("Firewall Check") { onFirewallHelp() }
+            add(firewallButton)
             add(actionButton("Copy IP") {
                 if (currentIpsText.isNotBlank()) {
                     Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(currentIpsText), null)
@@ -222,6 +234,14 @@ class WaitingPanel(
             UsbConnectionState.ACTIVATING -> Color(0x60A5FA)
             UsbConnectionState.NEEDS_DRIVER, UsbConnectionState.UNAVAILABLE -> Color(0xFF9F0A)
             UsbConnectionState.NO_DEVICE -> Color(0x6B7280)
+        }
+    }
+
+    fun setFirewallWarning(missingRule: Boolean) {
+        firewallBanner.isVisible = missingRule
+        if (::firewallButton.isInitialized) {
+            firewallButton.text = if (missingRule) "⚠ Allow Firewall" else "Firewall Check"
+            firewallButton.background = if (missingRule) Color(0xB45309) else Color(0x232734)
         }
     }
 

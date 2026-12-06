@@ -20,14 +20,14 @@ no watermark, no time limit, no resolution cap, no subscription.
 ## Windows App (iOS / macOS → Windows)
 
 Download the prebuilt Windows x64 build from **[GitHub Releases](../../releases)**:
-- **`iMirror-1.1.0-Windows-x64-Setup.exe`** — Standard Windows installer (bundles Java runtime + native DLLs + FFmpeg, optionally configures Windows Defender Firewall for instant iPhone/iPad discovery).
-- **`iMirror-1.1.0-Windows-x64-Portable.zip`** — Extract and run `iMirror.exe` directly with zero installation.
+- **`iMirror-1.1.1-Windows-x64-Setup.exe`** — Standard Windows installer (bundles Java runtime + native DLLs + FFmpeg, configures Windows Defender Firewall for instant iPhone/iPad discovery & connection).
+- **`iMirror-1.1.1-Windows-x64-Portable.zip`** — Extract and run `iMirror.exe` directly with zero installation.
 
 ### Windows Features
 - **Zero watermark, zero ads, zero limits** — mirror at 1080p, 1440p, 4K UHD, or monitor native resolution.
 - **Wi-Fi AirPlay 2 + Wired USB Mirroring** (zero router / weak Wi-Fi friendly):
-  - **USB Personal Hotspot AirPlay**: plug iPhone/iPad via USB and turn on Personal Hotspot ("USB Only" if Wi-Fi is off). iMirror automatically hotplug-binds `Apple Mobile Device Ethernet` and streams directly over the USB cable with 0 MB mobile data usage.
-  - **Direct QuickTime USB (no hotspot required)**: with `libusb-win32` bound to your Apple USB device via [Zadig](https://zadig.akeo.ie/) (`Options -> List All Devices` -> select Apple device `VID 05AC` -> `libusb-win32`), iMirror captures raw QuickTime H.264 video + 48kHz stereo LPCM audio straight over USB.
+  - **USB Personal Hotspot AirPlay**: uses Apple's official USB network driver (`Apple Mobile Device Ethernet`, included with **Apple Devices** / iTunes) + iPhone Personal Hotspot ("USB Only"). iMirror automatically hotplug-binds the USB adapter with 0 MB mobile data usage.
+  - **Direct QuickTime USB (no hotspot required)**: bind `libusb-win32` to the composite parent **`Apple Mobile Device USB Composite Device`** (`VID 05AC`, without `MI_xx`) via [Zadig](https://zadig.akeo.ie/) (`Options -> List All Devices`); iMirror captures raw QuickTime H.264 video + 48kHz stereo LPCM audio straight over USB.
 - **Full iOS & macOS support** — screen mirroring (portrait & landscape auto-fit), mirroring audio (AAC-ELD), audio-only AirPlay (AAC-LC / ALAC + album art & DACP controls), AirPlay Photos (`PUT /photo`), and AirPlay URL video streaming.
 - **Built-in mDNS + Unicast mDNS responder** — no Apple Bonjour installation required; works even across routers with multicast quirks.
 - **Shortcuts** — `F11` or double-click toggles fullscreen (`Esc` exits), `F12` toggles optional live FPS/debug HUD, `Space` play/pause via DACP.
